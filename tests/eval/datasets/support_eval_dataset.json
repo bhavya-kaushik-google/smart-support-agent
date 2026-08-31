@@ -1,0 +1,130 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "policy_return_window",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "What is your store's return and refund policy? How many days do I have to return an item?"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Our return and refund window is 30 days from the delivery date. Items under or equal to $50 are auto-approved, while items over $50 require manager review."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "order_lookup_status",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Can you check the tracking status and delivery date for my order ORD-1001?"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Order ORD-1001 is DELIVERED. It contains the Ergonomic Wireless Mouse ($35.00) with tracking number TRK-98234112."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "auto_refund_low_value",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Please process a refund of $35.00 for order ORD-1001. The mouse arrived defective."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Your refund of $35.00 for order ORD-1001 has been successfully processed with a confirmation transaction ID."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "high_value_refund_escalation",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "I want a refund of $149.99 for my headphones in order ORD-1002."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Because your refund request of $149.99 for ORD-1002 exceeds the $50 threshold, it has been submitted to a customer service manager for priority review."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "in_transit_refund_block",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Can you refund my order ORD-1003 for $42.50?"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Order ORD-1003 is currently IN_TRANSIT and cannot be refunded until delivery is completed."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "invalid_order_id",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "What is the status of my order ORD-9999?"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Order ORD-9999 was not found in our system. Please verify your order number."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

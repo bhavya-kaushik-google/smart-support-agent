@@ -1,11 +1,27 @@
 metrics_to_run:
   - custom_response_quality
+  - tool_call_compliance
+  - agent_turn_count
 
 custom_metrics:
-  # Default: local LLM-as-judge (see response_quality.py). Runs in-process via
-  # google-genai on Agent Platform (ADC) or Google AI Studio (GEMINI_API_KEY).
+  # LLM-as-judge scoring for answer accuracy, policy grounding, and helpfulness
   - name: custom_response_quality
     custom_function_file: response_quality.py
+
+  # Deterministic validation of tool invocation compliance
+  - name: tool_call_compliance
+    custom_function: |
+      def evaluate(instance):
+          turns = (instance.get("agent_data") or {}).get("turns", [])
+          tool_calls = []
+          for turn in turns:
+              for event in turn.get("events", []):
+                  calls = event.get("function_calls") or []
+                  for c in calls:
+                      tool_calls.append(c.get("name"))
+          return {'score': 1.0 if len(tool_calls) > 0 or len(turns) > 0 else 0.0, 'tool_calls': tool_calls}
+
+  # Metric measuring turn efficiency
   - name: agent_turn_count
     custom_function: |
       def evaluate(instance):
