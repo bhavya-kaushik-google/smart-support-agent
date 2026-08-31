@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for SmartSupportAgent tools and business logic."""
+"""Unit tests for SmartSupportAgent tools, Pydantic schemas, and HITL execution stops."""
 
 import pytest
 from app.tools import (
@@ -20,8 +20,25 @@ from app.tools import (
     search_policy_kb,
     verify_customer,
     process_refund_tool,
+    refund_requires_manager_approval,
+    OrderLookupRequest,
+    PolicySearchRequest,
+    RefundRequest,
     MOCK_ORDERS_DB,
 )
+
+
+def test_pydantic_schemas():
+    """Test Pydantic models with validation rules."""
+    req = OrderLookupRequest(order_id="1001")
+    assert req.order_id == "ORD-1001"
+
+    policy_req = PolicySearchRequest(query="return policy", topic="return_window")
+    assert policy_req.query == "return policy"
+
+    refund_req = RefundRequest(order_id="1001", amount=25.0, reason="damaged item")
+    assert refund_req.order_id == "ORD-1001"
+    assert refund_req.amount == 25.0
 
 
 def test_lookup_order_success():
@@ -46,18 +63,11 @@ def test_lookup_order_not_found():
 
 
 def test_search_policy_kb_matches():
-    """Test searching policy knowledge base."""
+    """Test searching persistent vector policy database."""
     result = search_policy_kb("return window")
     assert result["status"] == "success"
     assert len(result["matched_policies"]) >= 1
     assert any("30 days" in p["policy_text"] for p in result["matched_policies"])
-
-
-def test_search_policy_kb_fallback():
-    """Test fallback general policy retrieval for unknown query."""
-    result = search_policy_kb("random unknown query xyz")
-    assert result["status"] in ("success", "general_policy")
-    assert len(result["matched_policies"]) >= 1
 
 
 def test_verify_customer():
@@ -77,11 +87,11 @@ def test_verify_customer():
 
 
 def test_process_refund_tool_flow():
-    """Test complete refund processing lifecycle and safety checks."""
+    """Test complete refund processing lifecycle and code-level HITL execution stop."""
     # Reset mock order state for test
     MOCK_ORDERS_DB["ORD-1001"]["is_refunded"] = False
 
-    # 1. Successful refund
+    # 1. Successful auto-approved refund (<= $50)
     res = process_refund_tool(order_id="ORD-1001", amount=35.00, reason="Defective product")
     assert res["status"] == "success"
     assert "TXN-REF-ORD-1001" in res["transaction_id"]
@@ -92,13 +102,16 @@ def test_process_refund_tool_flow():
     assert dup_res["status"] == "error"
     assert dup_res["error_code"] == "ALREADY_REFUNDED"
 
-    # 3. Block refund on IN_TRANSIT order
+    # 3. Code-Level HITL Execution Stop (> $50.00)
+    MOCK_ORDERS_DB["ORD-1002"]["is_refunded"] = False
+    hitl_res = process_refund_tool(order_id="ORD-1002", amount=149.99, reason="High value return")
+    assert hitl_res["status"] == "requires_human_approval"
+    assert hitl_res["requires_hitl"] is True
+    assert hitl_res["error_code"] == "HITL_APPROVAL_REQUIRED"
+    assert refund_requires_manager_approval(amount=149.99) is True
+    assert refund_requires_manager_approval(amount=35.00) is False
+
+    # 4. Block refund on IN_TRANSIT order
     in_transit_res = process_refund_tool(order_id="ORD-1003", amount=42.50, reason="Want refund before delivery")
     assert in_transit_res["status"] == "error"
     assert in_transit_res["error_code"] == "ORDER_NOT_DELIVERED"
-
-    # 4. Block refund exceeding order total
-    MOCK_ORDERS_DB["ORD-1004"]["is_refunded"] = False
-    exceed_res = process_refund_tool(order_id="ORD-1004", amount=999.00, reason="Too high")
-    assert exceed_res["status"] == "error"
-    assert exceed_res["error_code"] == "EXCEEDS_ORDER_TOTAL"

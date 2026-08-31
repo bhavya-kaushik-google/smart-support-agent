@@ -210,3 +210,4 @@ credentials*.json
 
 # Eval Artifacts and Traces
 artifacts/
+temp_evaluation*.md

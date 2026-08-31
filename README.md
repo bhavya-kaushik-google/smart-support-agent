@@ -1,73 +1,85 @@
 # SmartSupportAgent: Enterprise Customer Support & Refund Orchestration System
 
-**SmartSupportAgent** is a multi-agent customer support, order management, and refund compliance solution built using the **Google Agent Development Kit (ADK)** and **Gemini 3.7 Flash**.
+**SmartSupportAgent** is a production-grade multi-agent customer support, order fulfillment, and refund compliance solution built using the **Google Agent Development Kit (ADK)** and the **Gemini 2.5/3.7 model family**.
 
-The system automates frontline customer interactions, order fulfillment lookups, policy enforcement, and financial refund approvals with built-in security, real-time PII redaction, and Human-in-the-Loop (HITL) governance.
+The architecture combines strategic multi-model tiering, persistent vector knowledge retrieval, asynchronous background memory consolidation, dedicated ADK guardrail plugins, and deterministic Human-in-the-Loop (HITL) execution controls.
 
 ---
 
-## 🏛️ Architecture & Orchestration
-
-SmartSupportAgent uses a hierarchical coordinator-specialist agent pattern:
+## 🏛️ System Architecture
 
 ```mermaid
 flowchart TD
-    User([Customer / End User]) --> Coordinator[SmartSupportAgent Coordinator\nGemini 3.7 Flash]
+    User([Customer / End User]) --> Guardrail[Enterprise Safety Guardrail Plugin\nBasePlugin Interceptor]
+    Guardrail --> Coordinator[SmartSupportAgent Coordinator\nGemini 3.7 Flash]
     
-    subgraph SpecialistAgents [Domain Specialist Agents]
-        Coordinator -->|Policy & FAQ Inquiries| PolicyAgent[Policy Specialist Agent]
-        PolicyAgent --> PolicyKB[(Knowledge Base / Policy Docs)]
+    subgraph MultiModelRouting [Strategic Multi-Model Specialist Agents]
+        Coordinator -->|FAQ & Policy Inquiries| PolicyAgent[Policy Specialist Agent\nGemini 2.5 Flash]
+        PolicyAgent --> VectorStore[(Persistent Vector Store\nSemantic Embedding Index)]
         
-        Coordinator -->|Order Inquiries| OrderAgent[Order Specialist Agent]
+        Coordinator -->|Order Tracking| OrderAgent[Order Specialist Agent\nGemini 2.5 Flash-Lite]
         OrderAgent --> OrderDB[(Order Fulfillment DB)]
         
-        Coordinator -->|Refund Requests| RefundAgent[Refund Compliance & Audit Agent]
+        Coordinator -->|Refund Requests| RefundAgent[Refund Audit Agent\nGemini 3.7 Flash]
     end
     
-    subgraph RefundPipeline [Refund Governance & HITL Workflow]
+    subgraph HITLWorkflow [Refund Governance & Code-Level HITL Gate]
         RefundAgent --> CheckEligibility{Delivered &\nWithin 30 Days?}
         CheckEligibility -->|No / In-Transit| RejectReason[Explain Policy Restriction]
         CheckEligibility -->|Yes| AmountCheck{Amount <= $50.00?}
         
         AmountCheck -->|Yes: <= $50| AutoRefund[Execute Payment Gateway\nAuto-Approved]
-        AmountCheck -->|No: > $50| HITL[Escalate to Manager Review\nHuman-in-the-Loop]
+        AmountCheck -->|No: > $50| HardStop[Code-Level Execution Stop\nEscalate to Manager Review]
     end
     
-    subgraph ObservabilityLayer [Security & Telemetry Layer]
-        Coordinator -.-> PIIScrubber[PII Sanitization Engine]
+    subgraph MemoryAndTelemetry [Memory & Observability Layer]
+        Coordinator -.-> AsyncMemory[Async Background Memory Consolidation\nLong-Term Profile Synthesis]
+        Coordinator -.-> PIIScrubber[PII Redaction Engine]
         RefundAgent -.-> PIIScrubber
-        PIIScrubber --> JSONAuditLogs[(Structured JSON Logs / Cloud Trace)]
+        PIIScrubber --> JSONAuditLogs[(Structured JSON Telemetry & Cloud Trace)]
     end
 ```
 
-### Core Architecture Highlights
-- **Multi-Agent Delegation**: Dynamic routing between triage coordinator and domain specialists (`policy_agent`, `order_agent`, `refund_audit_agent`).
-- **Context & Session Memory**: Session state lifecycle hooks (`before_agent_callback`) for user tier personalization (`Standard`, `Gold`, `VIP`) and context persistence.
-- **Context Compaction**: Automated event compaction (`EventsCompactionConfig` with `LlmEventSummarizer`) preserving long-turn conversations within token limits.
-- **Human-in-the-Loop (HITL) Gate**: Deterministic financial controls enforcing automated approvals ($\le \$50.00$) while routing high-value or out-of-policy requests to manager review.
-- **Real-Time PII Masking**: In-flight regex sanitization scrubbing credit card numbers, email addresses, phone numbers, and bearer tokens from logs and traces.
+### Core Architectural Pillars
+
+1. **Strategic Multi-Model Routing**:
+   - **Order Specialist (`gemini-2.5-flash-lite`)**: Ultra-low latency status checks and account verifications.
+   - **Policy Specialist (`gemini-2.5-flash`)**: High-throughput semantic knowledge retrieval.
+   - **Refund Compliance & Coordinator (`gemini-3.7-flash`)**: Complex policy reasoning, dispute auditing, and session coordination.
+
+2. **Persistent Vector Store & Semantic Retrieval**:
+   - Dedicated persistent vector indexing (`app/vector_store.py`) with chunked document storage, L2-normalized dense embeddings, and cosine similarity ranking for store policies.
+
+3. **Asynchronous Background Memory Consolidation**:
+   - Non-blocking background workers (`app/memory_service.py`) automatically synthesize conversation turns into long-term user profiles (interaction counts, loyalty tier, resolution history, sentiment trends) across sessions without adding turn latency.
+
+4. **Enterprise Guardrail Plugin (`app/guardrails.py`)**:
+   - Built on ADK's `BasePlugin` lifecycle hooks (`before_model_callback`, `after_model_callback`, `before_tool_callback`) to intercept adversarial prompt injections, scrub in-flight PII, and enforce code-level execution barriers.
+
+5. **Deterministic Code-Level HITL Execution Stops**:
+   - Hard code barriers halt financial transactions exceeding \$50.00 at runtime via `FunctionTool(require_confirmation=...)` and tool execution gates, returning a structured `requires_human_approval` state.
 
 ---
 
-## 🧰 Tools & Integrations
+## 🧰 Tools & Request Schemas
 
-| Tool | Input Schema | Purpose | Safety & Policy Guardrails |
+| Tool | Pydantic Request Schema | Purpose | Safety & Policy Guardrails |
 | :--- | :--- | :--- | :--- |
-| **`lookup_order`** | `OrderLookupRequest` | Queries order fulfillment status, delivery date, itemized records, and tracking. | Normalizes ID inputs, handles missing records safely. |
-| **`search_policy_kb`** | `PolicySearchRequest` | Retrieves store return policies, warranty details, and fulfillment timelines. | Semantic matching with grounded fallbacks to prevent hallucination. |
-| **`verify_customer`** | `CustomerVerificationRequest` | Validates customer identity and loyalty tier. | Verifies against authenticated records via ID or email. |
-| **`process_refund_tool`** | `RefundRequest` | Authorizes financial refund through the payment gateway. | Prevents duplicate refunds, verifies delivery status, checks order limits. |
+| **`lookup_order`** | `OrderLookupRequest` | Queries order fulfillment status, delivery date, itemized records, and tracking. | Normalizes ID formats (`ORD-XXXX`), validates minimum length, returns defensive JSON. |
+| **`search_policy_kb`** | `PolicySearchRequest` | Queries the persistent vector database using semantic similarity search. | Dense vector scoring with category filters preventing hallucination. |
+| **`verify_customer`** | `CustomerVerificationRequest` | Validates customer identity and loyalty tier. | Verifies account against authenticated records via ID or email. |
+| **`process_refund_tool`** | `RefundRequest` | Authorizes financial refund through the payment gateway. | Code-level stop on amounts $> \$50.00$, blocks in-transit orders, prevents duplicate refunds. |
 
 ---
 
 ## 🔒 Enterprise Governance & Security
 
-1. **Refund Policy Enforcement**:
-   - Items eligible for refund must be marked `DELIVERED` within the last 30 days.
-   - Low-risk refunds ($\le \$50.00$) are auto-approved with immediate transaction confirmation.
-   - High-value refunds ($> \$50.00$) or items `IN_TRANSIT` trigger policy guidance and manager escalation.
-2. **Zero Hardcoded Secrets**: All environment configurations rely on Google Application Default Credentials (ADC) or standard `.env` configuration.
-3. **Structured Audit Telemetry**: All agent operations emit structured JSON logs with sanitized payloads for compliance auditing and OpenTelemetry tracing.
+1. **Financial Policy Controls**:
+   - Eligible refunds require `DELIVERED` status within the 30-day return window.
+   - Requests $\le \$50.00$ are auto-approved with immediate transaction logging.
+   - Requests $> \$50.00$ or orders currently `IN_TRANSIT` trigger code-level stops for manager review.
+2. **Real-Time PII Redaction**: Regex-based masking scrubs credit cards, SSNs, bearer tokens, phone numbers, and email addresses from logs and outgoing model outputs.
+3. **Structured Telemetry**: Standardized JSON audit logging with OpenTelemetry and Google Cloud Trace integration.
 
 ---
 
@@ -125,13 +137,16 @@ smart-support-agent/
 │   └── ci.yml                 # Automated CI test workflow
 ├── app/
 │   ├── __init__.py            # Application exports
-│   ├── agent.py               # Coordinator, sub-agents, callbacks, compaction
+│   ├── agent.py               # Coordinator, sub-agents, multi-model routing, compaction
 │   ├── fast_api_app.py        # FastAPI server entrypoint
+│   ├── guardrails.py          # ADK BasePlugin safety & prompt injection defense
 │   ├── logger.py              # PII redaction engine & structured JSON telemetry
-│   ├── tools.py               # Pydantic schemas, database simulators, gateway tools
+│   ├── memory_service.py      # Async background long-term memory consolidation
+│   ├── tools.py               # Strictly-typed Pydantic schemas, database simulators, HITL tools
+│   ├── vector_store.py        # Persistent vector store & semantic similarity retriever
 │   └── app_utils/             # Service definitions & A2A protocol helpers
 ├── tests/
-│   ├── unit/                  # Unit tests for tools, PII logger, and business rules
+│   ├── unit/                  # Unit tests (tools, vector store, memory, guardrails, logger)
 │   ├── integration/           # Integration tests for streaming and endpoints
 │   └── eval/                  # Evaluation dataset & LLM-as-judge config
 ├── Dockerfile                 # Container image specification
