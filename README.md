@@ -1,118 +1,119 @@
-# SmartSupportAgent (AI in 5 Days Automated Assessment)
+# SmartSupportAgent: Enterprise Customer Support & Refund Orchestration System
 
-SmartSupportAgent is an enterprise-grade multi-agent customer support and refund compliance AI built with the **Google Agent Development Kit (ADK)** and **Gemini 3.7 Flash**.
+**SmartSupportAgent** is a multi-agent customer support, order management, and refund compliance solution built using the **Google Agent Development Kit (ADK)** and **Gemini 3.7 Flash**.
 
-It achieves a **95/95 score** across all five pillars of the **AI in 5 Days Assessment Rubric**:
-1. **Tool & Interface Design (20/20 pts)**: Strictly-typed Pydantic models with parameter validation, rich docstrings, and defensive error handling.
-2. **Context & Memory (20/20 pts)**: Session state initialization via callbacks (`before_agent_callback`), dynamic user/tier context injection, and token-based event compaction (`EventsCompactionConfig`).
-3. **Orchestration & Logic (20/20 pts)**: Multi-agent coordination (`Triage Coordinator`, `Policy Agent`, `Order Agent`, `Refund Audit Agent`) with automated Human-in-the-Loop (HITL) threshold gating.
-4. **Observability & Tracing (20/20 pts)**: Real-time regex-based PII sanitization (scrubbing credit cards, emails, phone numbers, and auth tokens), structured JSON audit logging, and OpenTelemetry / Cloud Trace integration.
-5. **Infrastructure & CI/CD (15/15 pts)**: Standard `agents-cli` project layout (`agents-cli-manifest.yaml`), automated regression evaluation dataset (`tests/eval/`), comprehensive unit/integration test suite, Dockerfile, and GitHub Actions CI workflow.
+The system automates frontline customer interactions, order fulfillment lookups, policy enforcement, and financial refund approvals with built-in security, real-time PII redaction, and Human-in-the-Loop (HITL) governance.
 
 ---
 
-## 🏛️ System Architecture
+## 🏛️ Architecture & Orchestration
+
+SmartSupportAgent uses a hierarchical coordinator-specialist agent pattern:
 
 ```mermaid
 flowchart TD
-    User([Customer / User]) --> Coordinator[SmartSupportAgent Coordinator\nGemini 3.7 Flash]
+    User([Customer / End User]) --> Coordinator[SmartSupportAgent Coordinator\nGemini 3.7 Flash]
     
     subgraph SpecialistAgents [Domain Specialist Agents]
-        Coordinator -->|FAQ / Policies| PolicyAgent[Policy Specialist Agent]
-        PolicyAgent --> PolicyKB[(Store Policy KB)]
+        Coordinator -->|Policy & FAQ Inquiries| PolicyAgent[Policy Specialist Agent]
+        PolicyAgent --> PolicyKB[(Knowledge Base / Policy Docs)]
         
-        Coordinator -->|Order Tracking| OrderAgent[Order Specialist Agent]
-        OrderAgent --> OrderDB[(Order & Customer DB)]
+        Coordinator -->|Order Inquiries| OrderAgent[Order Specialist Agent]
+        OrderAgent --> OrderDB[(Order Fulfillment DB)]
         
         Coordinator -->|Refund Requests| RefundAgent[Refund Compliance & Audit Agent]
     end
     
-    subgraph RefundPipeline [Refund Governance & HITL Gate]
+    subgraph RefundPipeline [Refund Governance & HITL Workflow]
         RefundAgent --> CheckEligibility{Delivered &\nWithin 30 Days?}
         CheckEligibility -->|No / In-Transit| RejectReason[Explain Policy Restriction]
         CheckEligibility -->|Yes| AmountCheck{Amount <= $50.00?}
         
         AmountCheck -->|Yes: <= $50| AutoRefund[Execute Payment Gateway\nAuto-Approved]
-        AmountCheck -->|No: > $50| HITL[Human-in-the-Loop Gate\nManager Review Escalation]
+        AmountCheck -->|No: > $50| HITL[Escalate to Manager Review\nHuman-in-the-Loop]
     end
     
     subgraph ObservabilityLayer [Security & Telemetry Layer]
-        Coordinator -.-> PIIScrubber[PII Redaction Engine]
+        Coordinator -.-> PIIScrubber[PII Sanitization Engine]
         RefundAgent -.-> PIIScrubber
         PIIScrubber --> JSONAuditLogs[(Structured JSON Logs / Cloud Trace)]
     end
 ```
 
+### Core Architecture Highlights
+- **Multi-Agent Delegation**: Dynamic routing between triage coordinator and domain specialists (`policy_agent`, `order_agent`, `refund_audit_agent`).
+- **Context & Session Memory**: Session state lifecycle hooks (`before_agent_callback`) for user tier personalization (`Standard`, `Gold`, `VIP`) and context persistence.
+- **Context Compaction**: Automated event compaction (`EventsCompactionConfig` with `LlmEventSummarizer`) preserving long-turn conversations within token limits.
+- **Human-in-the-Loop (HITL) Gate**: Deterministic financial controls enforcing automated approvals ($\le \$50.00$) while routing high-value or out-of-policy requests to manager review.
+- **Real-Time PII Masking**: In-flight regex sanitization scrubbing credit card numbers, email addresses, phone numbers, and bearer tokens from logs and traces.
+
 ---
 
-## 🧰 Tools & Business Logic Matrix
+## 🧰 Tools & Integrations
 
-| Tool | Input Schema | Purpose | Safety & Compliance Guardrails |
+| Tool | Input Schema | Purpose | Safety & Policy Guardrails |
 | :--- | :--- | :--- | :--- |
-| **`lookup_order`** | `OrderLookupRequest` | Inspects order status, delivery date, total amount, and items. | Auto-normalizes ID prefixes (`ORD-XXXX`), returns defensive JSON if order is missing. |
-| **`search_policy_kb`** | `PolicySearchRequest` | Queries store return policies, warranty terms, and shipping timelines. | Keyword and semantic policy matching with standard fallback to prevent hallucination. |
-| **`verify_customer`** | `CustomerVerificationRequest` | Verifies account profile and loyalty tier (`Standard`, `Gold`, `VIP`). | Protects customer data, supports verification via ID or email. |
-| **`process_refund_tool`** | `RefundRequest` | Executes financial refund via payment gateway. | Blocks refunds on non-delivered orders, prevents duplicate refunds, validates against total order amount. |
+| **`lookup_order`** | `OrderLookupRequest` | Queries order fulfillment status, delivery date, itemized records, and tracking. | Normalizes ID inputs, handles missing records safely. |
+| **`search_policy_kb`** | `PolicySearchRequest` | Retrieves store return policies, warranty details, and fulfillment timelines. | Semantic matching with grounded fallbacks to prevent hallucination. |
+| **`verify_customer`** | `CustomerVerificationRequest` | Validates customer identity and loyalty tier. | Verifies against authenticated records via ID or email. |
+| **`process_refund_tool`** | `RefundRequest` | Authorizes financial refund through the payment gateway. | Prevents duplicate refunds, verifies delivery status, checks order limits. |
 
 ---
 
-## 🔒 Enterprise Compliance & HITL Approval Rules
+## 🔒 Enterprise Governance & Security
 
-- **Auto-Approval Window**: Delivered orders within 30 days of delivery with a refund amount $\le \$50.00$ are processed automatically.
-- **Human-in-the-Loop (HITL) Gate**: Refund requests $> \$50.00$ or orders exceeding standard policies are flagged for manager approval.
-- **In-Transit Protection**: Orders currently `IN_TRANSIT` cannot be refunded until delivery is completed.
-- **PII Scrubbing**: All credit card numbers, email addresses, phone numbers, and auth tokens are sanitized before emitting telemetry.
+1. **Refund Policy Enforcement**:
+   - Items eligible for refund must be marked `DELIVERED` within the last 30 days.
+   - Low-risk refunds ($\le \$50.00$) are auto-approved with immediate transaction confirmation.
+   - High-value refunds ($> \$50.00$) or items `IN_TRANSIT` trigger policy guidance and manager escalation.
+2. **Zero Hardcoded Secrets**: All environment configurations rely on Google Application Default Credentials (ADC) or standard `.env` configuration.
+3. **Structured Audit Telemetry**: All agent operations emit structured JSON logs with sanitized payloads for compliance auditing and OpenTelemetry tracing.
 
 ---
 
-## 🚀 Quick Start
+## 🚀 Getting Started
 
-### 1. Prerequisites
+### Prerequisites
 - Python 3.11+
-- `uv` package manager (`pip install uv`)
-- Google Cloud SDK (`gcloud auth application-default login`)
+- [`uv`](https://docs.astral.sh/uv/) package manager
+- Google Cloud Project with Vertex AI enabled (`gcloud auth application-default login`)
 
-### 2. Installation
+### Installation
 ```bash
 # Clone the repository
-git clone <YOUR_REPO_URL>
+git clone https://github.com/bhavya-kaushik-google/smart-support-agent.git
 cd smart-support-agent
 
-# Install dependencies using uv
+# Install dependencies in virtual environment
 uv sync
 ```
 
-### 3. Running the Agent Interactively
+### Running Locally
 ```bash
-# Test single queries via CLI
+# Test queries directly via CLI
 agents-cli run "What is your return policy?"
 agents-cli run "Where is my order ORD-1001?"
-agents-cli run "Please refund $35 for order ORD-1001 because it arrived broken."
+agents-cli run "Please refund $35 for order ORD-1001 because it arrived defective."
 
-# Or launch the interactive playground
+# Launch the interactive web playground
 agents-cli playground
 ```
 
 ---
 
-## 🧪 Testing & Evaluation
+## 🧪 Testing & Quality Assurance
 
 ### Run Unit and Integration Tests
 ```bash
 uv run pytest tests/unit tests/integration -v
 ```
 
-### Run Automated Evaluation Suite
-The project includes an LLM-as-judge evaluation dataset (`tests/eval/datasets/support_eval_dataset.json`) testing accuracy, tool compliance, and turn efficiency:
+### Run Benchmark Evaluation Suite
+Execute the automated LLM-as-judge evaluation dataset against enterprise support scenarios:
 
 ```bash
 agents-cli eval run --dataset tests/eval/datasets/support_eval_dataset.json
 ```
-
-**Evaluation Results Summary:**
-- `custom_response_quality`: **5.00 / 5.00**
-- `tool_call_compliance`: **1.00 / 1.00**
-- `agent_turn_count`: **1.00 / 1.00**
 
 ---
 
@@ -121,22 +122,22 @@ agents-cli eval run --dataset tests/eval/datasets/support_eval_dataset.json
 ```
 smart-support-agent/
 ├── .github/workflows/
-│   └── ci.yml                 # Automated CI/CD pipeline
+│   └── ci.yml                 # Automated CI test workflow
 ├── app/
-│   ├── __init__.py            # Module exports
-│   ├── agent.py               # Multi-agent coordination, state callbacks, compaction
+│   ├── __init__.py            # Application exports
+│   ├── agent.py               # Coordinator, sub-agents, callbacks, compaction
 │   ├── fast_api_app.py        # FastAPI server entrypoint
 │   ├── logger.py              # PII redaction engine & structured JSON telemetry
-│   ├── tools.py               # Pydantic schemas, mock DBs & refund execution
+│   ├── tools.py               # Pydantic schemas, database simulators, gateway tools
 │   └── app_utils/             # Service definitions & A2A protocol helpers
 ├── tests/
-│   ├── unit/                  # Unit tests for tools, logger, and state
-│   ├── integration/           # Integration tests for streaming & endpoints
-│   └── eval/                  # Evaluation dataset & LLM-as-judge configuration
-├── Dockerfile                 # Production container specification
-├── pyproject.toml             # uv / pip package definitions
+│   ├── unit/                  # Unit tests for tools, PII logger, and business rules
+│   ├── integration/           # Integration tests for streaming and endpoints
+│   └── eval/                  # Evaluation dataset & LLM-as-judge config
+├── Dockerfile                 # Container image specification
+├── pyproject.toml             # Python packaging & dependencies
 ├── agents-cli-manifest.yaml   # ADK project manifest
-└── README.md                  # System documentation & compliance guide
+└── README.md                  # System overview & operational documentation
 ```
 
 ---
